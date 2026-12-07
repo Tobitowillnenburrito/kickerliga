@@ -267,8 +267,10 @@ details.card{margin-top:14px}details summary{min-height:50px;display:flex;align-
       <h3>Elo</h3>
       <p>Jede Saison startet jeder bei <b>1000 Elo</b>. Nach jedem Spiel bekommt der Sieger Punkte, die der Verlierer abgibt. Wie viele, hängt vom Elo-Unterschied ab und davon, wie deutlich das Ergebnis ist: Wer einen Stärkeren schlägt, holt viel, wer als Favorit gewinnt, holt wenig.</p>
       <ul id="ex"></ul>
-      <p>Die Formel: Siegchance = 1 / (1 + 10<sup>(G − E) / 400</sup>) mit G = Elo des Gegners und E = eigene Elo. Punkte = 32 × (Ergebnis − Siegchance) × Torfaktor, Ergebnis ist 1 bei Sieg und 0 bei Niederlage. Der Torfaktor belohnt deutliche Siege: Torfaktor = 0,75 + (Tordifferenz − 2) ÷ 16, also 0,75 bei 2 Toren Abstand oder weniger und höchstens 1,25 ab 10 Toren Abstand. Im 2 gegen 2 zählt der Durchschnitt beider Spieler, und beide bekommen dieselbe Änderung.</p>
-      <p><b>2 gegen 1:</b> Zu zweit hat man einen Vorteil. Deshalb zählt das Duo bei der Siegchance mit seinem Durchschnitt plus 50 Elo. Der Einzelspieler bekommt oder verliert die vollen Punkte, im Duo jeder die Hälfte. <span id="ex21"></span></p>
+      <p>Die Formel: Siegchance = 1 / (1 + 10<sup>(G − E) / 400</sup>) mit G = Elo des Gegners und E = eigene Elo. Punkte = 32 × (Ergebnis − Siegchance) × Torfaktor, Ergebnis ist 1 bei Sieg und 0 bei Niederlage. Der Torfaktor belohnt deutliche Siege: Torfaktor = 0,75 + (Tordifferenz − 2) ÷ 16, also 0,75 bei 2 Toren Abstand oder weniger und höchstens 1,25 ab 10 Toren Abstand. Im 2 gegen 2 wird die Siegchance jedes Spielers aus zwei Teilen gemischt: zur Hälfte Team gegen Team (Durchschnitt gegen Durchschnitt), zur Hälfte die eigene Elo gegen den Durchschnitt der Gegner. So wird jeder einzeln bewertet, aber die Unterschiede innerhalb eines Teams sind nur halb so groß. Wer stärker ist als sein Partner, holt bei einem Sieg etwas weniger und verliert bei einer Niederlage etwas mehr. Damit pro Spiel keine Punkte verschwinden oder entstehen, wird ein kleiner Restbetrag gleichmäßig verteilt.</p>
+      <p><b>2 gegen 1:</b> Zu zweit hat man einen Vorteil. Deshalb bekommt jeder im Duo 50 Elo Bonus bei der Siegchance, und der Einzelspieler rechnet gegen den Durchschnitt des Duos plus 50. Der Einzelspieler bekommt oder verliert die vollen Punkte, im Duo teilen sich die beiden die Punkte: jeder die Hälfte. Die Siegchance des Einzelspielers wird genauso gemischt, aus Duo gegen Einzelspieler und eigener Elo gegen den Duo-Durchschnitt plus 50. <span id="ex21"></span></p>
+      <p><b>So genau wird gerechnet:</b> Siegchance pro Spieler = (Team-Siegchance + eigene Siegchance) ÷ 2. Punkte = 32 × Torfaktor × (Ergebnis − Siegchance) × Gewicht. Das Gewicht ist 1, im Duo gegen einen Einzelspieler je 0,5. Danach wird pro Spiel ein kleiner Restbetrag gleichmäßig verteilt, damit die Summe 0 bleibt.</p>
+      <p id="exU" class="hint"></p>
       <h3>Titel</h3>
       <ul class="titles" id="titles"></ul>
       <p>Titel richten sich nach der aktuellen Elo. Wer abrutscht, verliert ihn wieder.</p>
@@ -308,14 +310,21 @@ const TITLES=[[1180,'GM','Großmeister'],[1130,'IM','Internationaler Meister'],[
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dShort=new Intl.DateTimeFormat('de-DE',{day:'numeric',month:'long'}),dLong=new Intl.DateTimeFormat('de-DE',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-const sg=n=>n>0?'+'+n:n<0?'−'+(-n):'±0',pad=n=>String(n).padStart(2,'0');
+const sg=n=>{n=Math.round(n);return n>0?'+'+n:n<0?'−'+(-n):'±0'},pad=n=>String(n).padStart(2,'0');
 const expect=(ra,rb)=>1/(1+10**((rb-ra)/400)),avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
 const MF_MIN=.75,MF_MAX=1.25,mf=(ga,gb)=>Math.min(MF_MAX,Math.max(MF_MIN,MF_MIN+(Math.abs(ga-gb)-2)/16));
 const gain=(ra,rb,f=1)=>Math.max(1,Math.round(K*f*(1-expect(ra,rb))));
 const BONUS21=50,teamR=(rs,n,m)=>avg(rs)+(n>m?BONUS21:0);
-function pts(ra,rb,nA,nB,aWin,f){const ea=expect(ra,rb),raw=K*f*(aWin?1-ea:ea);
-  if(nA===nB){const g=Math.max(1,Math.round(raw));return aWin?[g,-g]:[-g,g]}
-  const h=Math.max(1,Math.round(raw/2)),ca=nA>nB?h:2*h,cb=nB>nA?h:2*h;return aWin?[ca,-cb]:[-ca,cb]}
+// Jeder Spieler rechnet für sich: eigene Elo (+Bonus) gegen den Durchschnitt der Gegner (+Bonus).
+// Im Duo gegen einen Einzelspieler teilen sich die Duo-Spieler den Einsatz (je halbe Gewichtung).
+// Der Restbetrag wird gleichmäßig verteilt, damit pro Spiel die Summe 0 bleibt. Werte werden genau gespeichert und nur angezeigt gerundet.
+function calc(A,B,aWin,f){const nA=A.length,nB=B.length,bA=nA>nB?BONUS21:0,bB=nB>nA?BONUS21:0,
+  tA=expect(avg(A)+bA,avg(B)+bB),
+  // Erwartung = halb Team gegen Team, halb eigene Elo gegen Gegner-Durchschnitt
+  side=(X,n,m,bonus,opp,won,tE)=>X.map(e=>K*f*((won?1:0)-(tE+expect(e+bonus,opp))/2)*(n>m?.5:1));
+  const ra=side(A,nA,nB,bA,avg(B)+bB,aWin,tA),rb=side(B,nB,nA,bB,avg(A)+bA,!aWin,1-tA);
+  const all=[...ra,...rb],c=all.reduce((s,x)=>s+x,0)/all.length;
+  return{a:ra.map(x=>x-c),b:rb.map(x=>x-c)}}
 const range=(ra,rb)=>`+${gain(ra,rb,MF_MIN)} bis +${gain(ra,rb,MF_MAX)}`;
 const titleOf=(elo,games)=>games?TITLES.find(t=>elo>=t[0]):null;
 const byName=(x,y)=>x.name.localeCompare(y.name,'de');
@@ -338,12 +347,12 @@ function compute(ms){
   const st=new Map(),deltas=new Map(),upset=new Set();
   const P=id=>{let p=st.get(id);if(!p)st.set(id,p={id,elo:START,peak:START,games:0,wins:0,gf:0,ga:0,form:[],hist:[START],rec:{'1v1':[0,0],'2v2':[0,0],'2v1':[0,0]},mates:new Map(),opp:new Map(),last:0,cur:0,best:0,shut:0,giant:0});return p};
   for(const m of ms){
-    const A=m.a.map(P),B=m.b.map(P),ra=teamR(A.map(p=>p.elo),A.length,B.length),rb=teamR(B.map(p=>p.elo),B.length,A.length),ea=expect(ra,rb),aw=m.ga>m.gb,f=mf(m.ga,m.gb),[da,db]=pts(ra,rb,A.length,B.length,aw,f);
-    deltas.set(m.id,{a:da,b:db});if((aw?ea:1-ea)<GIANT)upset.add(m.id);
-    const upd=(T,ch,won,f,a,ex,O)=>T.forEach((p,i)=>{for(const o of O){const r=p.opp.get(o)||{w:0,l:0};if(won)r.w++;else r.l++;p.opp.set(o,r)}p.elo+=ch;p.peak=Math.max(p.peak,p.elo);p.games++;p.wins+=won;p.gf+=f;p.ga+=a;p.form.push(won);p.hist.push(p.elo);p.last=ch;p.rec[m.mode][won?0:1]++;
+    const A=m.a.map(P),B=m.b.map(P),ra=teamR(A.map(p=>p.elo),A.length,B.length),rb=teamR(B.map(p=>p.elo),B.length,A.length),ea=expect(ra,rb),aw=m.ga>m.gb,f=mf(m.ga,m.gb),dl=calc(A.map(p=>p.elo),B.map(p=>p.elo),aw,f);
+    deltas.set(m.id,dl);if((aw?ea:1-ea)<GIANT)upset.add(m.id);
+    const upd=(T,chs,won,f,a,ex,O)=>T.forEach((p,i)=>{const ch=chs[i];for(const o of O){const r=p.opp.get(o)||{w:0,l:0};if(won)r.w++;else r.l++;p.opp.set(o,r)}p.elo+=ch;p.peak=Math.max(p.peak,p.elo);p.games++;p.wins+=won;p.gf+=f;p.ga+=a;p.form.push(won);p.hist.push(p.elo);p.last=ch;p.rec[m.mode][won?0:1]++;
       if(won){p.cur++;p.best=Math.max(p.best,p.cur);if(a===0)p.shut++;if(ex<GIANT)p.giant++}else p.cur=0;
       if(T.length>1){const o=T[1-i].id,x=p.mates.get(o)||{g:0,w:0};x.g++;x.w+=won;p.mates.set(o,x)}});
-    upd(A,da,aw?1:0,m.ga,m.gb,ea,m.b);upd(B,db,aw?0:1,m.gb,m.ga,1-ea,m.a);
+    upd(A,dl.a,aw?1:0,m.ga,m.gb,ea,m.b);upd(B,dl.b,aw?0:1,m.gb,m.ga,1-ea,m.a);
   }
   return{st,deltas,upset,table:[...st.values()].sort((x,y)=>y.elo-x.elo||y.wins-x.wins||x.games-y.games)};
 }
@@ -368,10 +377,10 @@ function recompute(){
 }
 
 function rows(season,crownId,archive){const t=season.res.table,top=t.length?t[0].elo:null;return t.map(p=>{const ti=titleOf(p.elo,p.games),rk=1+t.filter(o=>o.elo>p.elo).length;
-  return `<button class="row${rk===1?' lead':''}" data-pid="${esc(p.id)}" data-season="${season.key}"><span class="rk num">${rk}</span><span class="who"><span class="nm">${nm(p.id)}${ti[1]?titleHTML(ti):''}${p.id===crownId?crownTag():''}${!archive&&p.elo===top?`<span class="tk">${CROWN}Auf Titelkurs</span>`:''}${archive?'':fire(p.cur)}</span><span class="sub">${ti[1]?'':ti[2]+' · '}${p.games} Sp. · ${p.wins}–${p.games-p.wins}</span><span class="form">${p.form.slice(-5).map(w=>`<i class="dot${w?' w':''}"></i>`).join('')}${achs(p)}</span></span><span class="elo num">${p.elo}${archive?'':`<small class="${p.last>0?'up':'dn'}">${sg(p.last)}</small>`}</span></button>`}).join('')}
+  return `<button class="row${rk===1?' lead':''}" data-pid="${esc(p.id)}" data-season="${season.key}"><span class="rk num">${rk}</span><span class="who"><span class="nm">${nm(p.id)}${ti[1]?titleHTML(ti):''}${p.id===crownId?crownTag():''}${!archive&&p.elo===top?`<span class="tk">${CROWN}Auf Titelkurs</span>`:''}${archive?'':fire(p.cur)}</span><span class="sub">${ti[1]?'':ti[2]+' · '}${p.games} Sp. · ${p.wins}–${p.games-p.wins}</span><span class="form">${p.form.slice(-5).map(w=>`<i class="dot${w?' w':''}"></i>`).join('')}${achs(p)}</span></span><span class="elo num">${Math.round(p.elo)}${archive?'':`<small class="${p.last>0?'up':'dn'}">${sg(p.last)}</small>`}</span></button>`}).join('')}
 
-function matchHTML(m,d,del){const aw=m.ga>m.gb;d=d||{a:0,b:0};
-  const side=(ids,won,c,v)=>`<span class="side ${c}${won?' won':''}"><span>${ids.map(nm).join(' & ')}</span><em>${v>0?'+':'−'}${Math.abs(v)} Elo${ids.length>1&&m.a.length!==m.b.length?' je':''}</em></span>`;
+function matchHTML(m,d,del){const aw=m.ga>m.gb;d=d||{a:[0],b:[0]};
+  const sg1=v=>{v=Math.round(v);return `${v>0?'+':v<0?'−':'±'}${Math.abs(v)}`},side=(ids,won,c,vs)=>`<span class="side ${c}${won?' won':''}"><span>${ids.map(nm).join(' & ')}</span><em>${vs.every(v=>v===vs[0])?`${sg1(vs[0])} Elo${ids.length>1&&m.a.length!==m.b.length?' je':''}`:`${vs.map(sg1).join(' / ')} Elo`}</em></span>`;
   const ctl=!del?'':confirmDel===m.id?`<div class="cf">Spiel löschen? Die Elo danach wird neu berechnet. <button class="btn sm danger" data-act="del" data-id="${esc(m.id)}">Löschen</button><button class="btn sm ghost" data-act="nodel">Abbrechen</button></div>`:`<button class="lnk wonly" data-act="askdel" data-id="${esc(m.id)}">Löschen</button>`;
   const tags=((aw?m.gb:m.ga)===0?` · <span class="ach ic-sh">${SHIELD}Weiße Weste</span>`:'')+(m.up?` · <span class="ach ic-bt">${BOLT}Überraschung</span>`:'');
   return `<li class="match"><div class="mt">${dLong.format(m.t)} · ${m.a.length} gegen ${m.b.length}${tags}</div><div class="ml">${side(m.a,aw,'blue',d.a)}<b class="score num">${m.ga}:${m.gb}</b>${side(m.b,!aw,'red',d.b)}</div>${ctl}</li>`}
@@ -406,7 +415,7 @@ function renderArchive(){const el=$('#arch');
   if(!S.past.length){el.innerHTML=`<div class="card empty"><b>Noch keine abgeschlossene Saison.</b> Die Saison ${S.cur.label} endet am ${dShort.format(lastDay(S.cur))}. Danach steht hier ihre Abschlusstabelle und wer Weltmeister wurde.</div>`;return}
   const s=S.past.find(x=>x.key===archSel)||S.past[0],ch=s.res.st.get(s.champ);
   el.innerHTML=`<div class="chips">${S.past.map(x=>`<button class="chip${x.key===s.key?' on':''}" data-act="arch" data-k="${x.key}"><b>${x.label}</b><small>${CROWN}${nm(x.champ)}</small></button>`).join('')}</div>
-  <div class="card champ">${CROWN}<div><span class="lbl">Weltmeister ${s.label}</span><b class="cn">${nm(s.champ)}</b><span class="sub">${ch.elo} Elo · ${ch.games} Spiele · ${ch.wins} Siege</span></div></div>
+  <div class="card champ">${CROWN}<div><span class="lbl">Weltmeister ${s.label}</span><b class="cn">${nm(s.champ)}</b><span class="sub">${Math.round(ch.elo)} Elo · ${ch.games} Spiele · ${ch.wins} Siege</span></div></div>
   ${awardsHTML(s)}
   <div class="card list">${rows(s,s.champ,true)}</div>
   <details class="card"><summary>Alle ${s.matches.length} Spiele dieser Saison</summary><ul class="mlist">${[...s.matches].reverse().map(m=>matchHTML(m,s.res.deltas.get(m.id),false)).join('')}</ul></details>`}
@@ -419,7 +428,7 @@ function syncGroup(ids,act,list,ph){const seen=new Set();
     if(oc[id]!==h){s.innerHTML=h;oc[id]=h}s.value=o.some(p=>p.id===v)?v:''}}
 function syncOpts(){syncGroup(['a1','a2','b1','b2'],mode==='2v2'?['a1','a2','b1','b2']:mode==='2v1'?['a1','a2','b1']:['a1','b1'],fp,players.length?'Spieler wählen':'Erst Spieler anlegen');syncGroup(['ha','hb'],['ha','hb'],hp,'Spieler wählen')}
 function fillSelects(){const st=S.cur.res.st,ps=[...players].sort(byName),sig=ps.map(p=>p.id+p.name+(st.get(p.id)?.elo??START)).join('|');
-  if(sig!==selSig){selSig=sig;fp=ps.map(p=>({id:p.id,label:`${p.name} · ${st.get(p.id)?.elo??START}`}));hp=ps.map(p=>({id:p.id,label:p.name}))}
+  if(sig!==selSig){selSig=sig;fp=ps.map(p=>({id:p.id,label:`${p.name} · ${Math.round(st.get(p.id)?.elo??START)}`}));hp=ps.map(p=>({id:p.id,label:p.name}))}
   syncOpts();
   if(!h2hInit&&got.p&&got.m&&!$('#ha').value&&!$('#hb').value){const t=S.cur.res.table.length>1?S.cur.res.table:ps;if(t.length>1){h2hInit=true;$('#ha').value=t[0].id;syncOpts();$('#hb').value=t[1].id;syncOpts()}}}
 
@@ -464,7 +473,7 @@ function awardsHTML(s){const t=[...s.res.st.values()],top=(f,min=1)=>{const mx=M
 
 const chartRO=new ResizeObserver(()=>drawChart());
 function chartData(){const c=S.cur,ms=c.matches,ids=c.res.table.map(p=>p.id),r=new Map(ids.map(id=>[id,START])),ser=new Map(ids.map(id=>[id,[START]]));
-  for(const m of ms){for(const id of m.a)r.set(id,r.get(id)+m.d.a);for(const id of m.b)r.set(id,r.get(id)+m.d.b);for(const id of ids)ser.get(id).push(r.get(id))}
+  for(const m of ms){m.a.forEach((id,i)=>r.set(id,r.get(id)+m.d.a[i]));m.b.forEach((id,i)=>r.set(id,r.get(id)+m.d.b[i]));for(const id of ids)ser.get(id).push(r.get(id))}
   return{ms,ids,ser}}
 function drawChart(){const svg=$('#chart'),fig=$('#cfig'),leg=$('#cleg'),D=chartData();S.chart=D;
   chartSel=chartSel.filter(x=>D.ids.includes(x.id));
@@ -500,12 +509,14 @@ function formVals(){const twoA=mode!=='1v1',twoB=mode==='2v2',a=[$('#a1').value]
 function renderPred(){const{a,b}=formVals(),all=[...a,...b],el=$('#pred');
   if(all.some(x=>!x)||new Set(all).size<all.length){el.innerHTML='<p class="hint" style="margin:0">Wähle alle Spieler, dann siehst du hier die Siegchancen und wie viel Elo es zu holen gibt.</p>';return}
   const r=id=>S.cur.res.st.get(id)?.elo??START,ra=teamR(a.map(r),a.length,b.length),rb=teamR(b.map(r),b.length,a.length),ea=expect(ra,rb),pa=Math.round(ea*100),uneven=a.length!==b.length,
-    rg=w=>{const i=w?0:1,lo=pts(ra,rb,a.length,b.length,w,MF_MIN)[i],hi=pts(ra,rb,a.length,b.length,w,MF_MAX)[i];return `+${lo} bis +${hi}`};
+    rg=w=>{const s=w?'a':'b',lo=Math.min(...calc(a.map(r),b.map(r),w,MF_MIN)[s]),hi=Math.max(...calc(a.map(r),b.map(r),w,MF_MAX)[s]);return `+${lo} bis +${hi}`};
   el.innerHTML=`<div class="pbar"><span class="pb" style="width:${(ea*100).toFixed(1)}%"></span></div><div class="prow"><span class="bt">Blau <b class="num">${pa} %</b> · Ø ${Math.round(avg(a.map(r)))}${uneven?' +50 Bonus':''}</span><span class="rt">Ø ${Math.round(avg(b.map(r)))} · <b class="num">${100-pa} %</b> Rot</span></div><p class="hint">Gewinnt Blau: <b>${uneven?'je ':''}${rg(true)} Elo</b> · Gewinnt Rot: <b>${rg(false)} Elo</b><br>Je deutlicher der Sieg, desto mehr: knapp (2 Tore Abstand) gibt am wenigsten, 10:0 am meisten.</p>`}
 
 function renderRules(){
-  const eq=(a,b)=>gain(1000,1000,mf(a,b)),w21=pts(1050,1000,2,1,true,mf(10,4)),l21=pts(1050,1000,2,1,false,mf(10,4));
-  $('#ex21').textContent=`Beispiel mit drei gleich Starken und 10:4: Gewinnt das Duo, bekommt jeder im Duo ${sg(w21[0])} und der Einzelspieler ${sg(w21[1])}. Gewinnt der Einzelspieler, bekommt er ${sg(l21[1])} und jeder im Duo ${sg(l21[0])}.`;
+  const eq=(a,b)=>gain(1000,1000,mf(a,b)),w21=calc([1000,1000],[1000],true,mf(10,4)),l21=calc([1000,1000],[1000],false,mf(10,4));
+  $('#ex21').textContent=`Beispiel mit drei gleich Starken und 10:4: Gewinnt das Duo, bekommt jeder im Duo ${sg(w21.a[0])} und der Einzelspieler ${sg(w21.b[0])}. Gewinnt der Einzelspieler, bekommt er ${sg(l21.b[0])} und jeder im Duo ${sg(l21.a[0])}.`;
+  const u=calc([1200,800],[1000],true,mf(10,8)),v=calc([1200,800],[1000],false,mf(10,8));
+  $('#exU').innerHTML=`<b>Beispiel mit ungleich starkem Duo:</b> Duo aus 1200 und 800 gegen einen Einzelspieler mit 1000, Ergebnis 10:8.<br>Gewinnt das Duo: der 1200er <b>${sg(u.a[0])}</b>, der 800er <b>${sg(u.a[1])}</b>, der Einzelspieler <b>${sg(u.b[0])}</b>.<br>Gewinnt der Einzelspieler: der Einzelspieler <b>${sg(v.b[0])}</b>, der 1200er <b>${sg(v.a[0])}</b>, der 800er <b>${sg(v.a[1])}</b>.<br>Warum: Der 1200er gilt im Duo als Favorit. Gewinnt das Duo, ist das für ihn erwartet, deshalb holt er wenig. Verliert es, verliert er viel. Der 800er ist der Außenseiter: Gewinnt das Duo, holt er mehr, verliert es, verliert er weniger.`;
   $('#ex').innerHTML=`<li>Gleich stark (1000 gegen 1000): knapper Sieg wie 10:8 oder 12:10 <b>+${eq(10,8)}</b>, 10:4 <b>+${eq(10,4)}</b>, 10:0 <b>+${eq(10,0)}</b>. Der Verlierer verliert jeweils genauso viel.</li><li>Favorit (1200) schlägt Außenseiter (1000) 10:5: nur <b>+${gain(1200,1000,mf(10,5))}</b></li><li>Außenseiter (1000) schlägt Favorit (1200) 10:5: <b>+${gain(1000,1200,mf(10,5))}</b></li>`;
   $('#titles').innerHTML=TITLES.map((t,i)=>`<li><span>${t[1]?`<span class="tl ${TCLS[t[1]]}"><b>${t[1]}</b></span>`:''}</span><span>${t[2]}</span><span class="num">${i===TITLES.length-1?`unter ${TITLES[i-1][0]}`:`ab ${t[0]}`}</span></li>`).join('')+`<li><span>${CROWN}</span><span>Weltmeister: Sieger der Vorsaison, eine Saison lang</span><span class="num">Krone</span></li>`;
   $('#achl').innerHTML=[[fire(STREAK),'Heiß: laufende Serie, die Zahl zeigt die Siege am Stück',`ab ${STREAK} Siegen`],[fire(HOT),'Glühend: die Flamme wird blau',`ab ${HOT} Siegen`],[fire(MAXFIRE),'Unaufhaltbar: die Flamme wird violett',`ab ${MAXFIRE} Siegen`],
@@ -576,7 +587,7 @@ async function saveGame(){if(busy)return;if(!whenTouched)setNow();const v=valida
   const dup=S.cur.matches.find(m=>Math.abs(m.t-v.t.getTime())<20*6e4&&((sameSet(m.a,v.a)&&sameSet(m.b,v.b)&&m.ga===v.ga&&m.gb===v.gb)||(sameSet(m.a,v.b)&&sameSet(m.b,v.a)&&m.ga===v.gb&&m.gb===v.ga)));
   if(dup&&!dupOk){fm.innerHTML=`Genau dieses Spiel wurde um ${dTime.format(dup.t)} schon eingetragen. <button type="button" class="btn sm ghost" data-act="dupok">Trotzdem speichern</button>`;return}dupOk=false;
   busy=true;$('#save').disabled=true;
-  const st=S.cur.res.st,r=id=>st.get(id)?.elo??START,ra=teamR(v.a.map(r),v.a.length,v.b.length),rb=teamR(v.b.map(r),v.b.length,v.a.length),aw=v.ga>v.gb,f=mf(v.ga,v.gb),pp=pts(ra,rb,v.a.length,v.b.length,aw,f),g=Math.abs(aw?pp[0]:pp[1]),je=(aw?v.a:v.b).length>(aw?v.b:v.a).length?'je ':'';
+  const st=S.cur.res.st,r=id=>st.get(id)?.elo??START,ra=teamR(v.a.map(r),v.a.length,v.b.length),rb=teamR(v.b.map(r),v.b.length,v.a.length),aw=v.ga>v.gb,f=mf(v.ga,v.gb),pp=calc(v.a.map(r),v.b.map(r),aw,f),g=Math.round(avg((aw?pp.a:pp.b).map(Math.abs))),je=(aw?v.a:v.b).length>(aw?v.b:v.a).length?'je ':'';
   const data={id:newId(),a:v.a,b:v.b,ga:v.ga,gb:v.gb,playedAt:v.t.toISOString()};
   const ex=[],latest=S.cur.matches.length?S.cur.matches[S.cur.matches.length-1].t:0;
   if(v.t.getTime()>=latest){if((aw?v.gb:v.ga)===0)ex.push('Weiße Weste');if((aw?expect(ra,rb):expect(rb,ra))<GIANT)ex.push('Riesentöter');
@@ -599,7 +610,7 @@ function openSheet(k,pid){const s=S.seasons.get(+k),p=s&&s.res.st.get(pid),ti=p&
   if(!p)h+=`<p class="hint">Noch kein Spiel in dieser Saison, startet bei ${START} Elo.</p>`;
   else{const op=[...p.opp],fav=op.filter(([,r])=>r.w>r.l).sort((x,y)=>(y[1].w-y[1].l)-(x[1].w-x[1].l)||y[1].w-x[1].w)[0],nem=op.filter(([,r])=>r.l>r.w).sort((x,y)=>(y[1].l-y[1].w)-(x[1].l-x[1].w)||y[1].l-x[1].l)[0],mate=[...p.mates].sort((x,y)=>y[1].w-x[1].w||y[1].g-x[1].g)[0],hs=p.hist,mn=Math.min(...hs),mx=Math.max(...hs),rg=Math.max(mx-mn,20),y=v=>(95-(v-mn)/rg*90).toFixed(1);
     const pts=hs.map((v,i)=>`${(i/(hs.length-1)*300).toFixed(1)},${y(v)}`).join(' ');
-    h+=`<div class="kpis"><div><b class="num">${p.elo}</b><span>Elo jetzt</span></div><div><b class="num">${p.peak}</b><span>Bestwert</span></div><div><b class="num">${p.wins}–${p.games-p.wins}</b><span>Siege–Niederlagen</span></div><div><b class="num">${Math.round(p.wins/p.games*100)} %</b><span>Siegquote</span></div></div>
+    h+=`<div class="kpis"><div><b class="num">${Math.round(p.elo)}</b><span>Elo jetzt</span></div><div><b class="num">${Math.round(p.peak)}</b><span>Bestwert</span></div><div><b class="num">${p.wins}–${p.games-p.wins}</b><span>Siege–Niederlagen</span></div><div><b class="num">${Math.round(p.wins/p.games*100)} %</b><span>Siegquote</span></div></div>
     <div class="curve"><svg viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="Elo-Verlauf über ${p.games} Spiele"><line x1="0" x2="300" y1="${y(START)}" y2="${y(START)}"/><polyline points="${pts}"/></svg><div class="cl num"><span>${mx}</span><span>${mn}</span></div></div>
     <ul class="facts"><li>1 gegen 1: <b>${p.rec['1v1'][0]}–${p.rec['1v1'][1]}</b> · 2 gegen 2: <b>${p.rec['2v2'][0]}–${p.rec['2v2'][1]}</b>${p.rec['2v1'][0]+p.rec['2v1'][1]?` · 2 gegen 1: <b>${p.rec['2v1'][0]}–${p.rec['2v1'][1]}</b>`:''}</li><li>Tore: <b>${p.gf}:${p.ga}</b></li>${mate?`<li>Bester Partner: <b>${nm(mate[0])}</b> (${mate[1].w} von ${mate[1].g} gewonnen)</li>`:''}<li>Lieblingsgegner: ${fav?`<b>${nm(fav[0])}</b> (${fav[1].w}:${fav[1].l})`:'noch keiner'}</li><li>Angstgegner: ${nem?`<b>${nm(nem[0])}</b> (${nem[1].w}:${nem[1].l})`:'noch keiner'}</li></ul>
     <h3 class="subh">Serie und Erfolge</h3>
