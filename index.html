@@ -94,12 +94,13 @@ a.btn{color:#fff}
 .team legend{padding:0 6px;font:700 20px "Barlow Condensed",sans-serif}
 .team.blue{border-top:6px solid var(--blue)}.team.blue legend{color:var(--blue)}.team.red{border-top:6px solid var(--red)}.team.red legend{color:var(--red)}
 .vs{font-size:22px;font-weight:800;color:var(--mut)}
+button,a,summary,.row{touch-action:manipulation}
 select,input{width:100%;min-height:48px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:500 16px Barlow,sans-serif}
 select:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:1px}
 .p2{display:none}#gameF[data-mode="2v2"] .p2,#gameF[data-mode="2v1"] #a2{display:block}.m21{display:none;margin:-6px 0 14px}#gameF[data-mode="2v1"] .m21{display:block}
 .gl{font-size:14px;color:var(--mut);margin-top:4px}
 .step{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:6px}
-.step button{min-height:48px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 24px Barlow,sans-serif;cursor:pointer}
+.step button{min-height:48px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 24px Barlow,sans-serif;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .step input{text-align:center;font:700 30px "Barlow Condensed",sans-serif;padding:0}
 .pred{margin:16px 0 4px;padding:14px;border-radius:12px;border:1px dashed var(--line)}
 .pbar{height:12px;border-radius:99px;background:var(--red);overflow:hidden}.pb{display:block;height:100%;background:var(--blue)}
